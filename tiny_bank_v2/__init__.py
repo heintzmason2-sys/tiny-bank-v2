@@ -11,9 +11,9 @@ def create_app(config_name=None):
         config_name = "development"
     config_class = config_map[config_name]
     app.config.from_object(config_class)
-    print("Current DB URI:", app.config["SQLALCHEMY_DATABASE_URI"])
     db.init_app(app)
     migrate.init_app(app, db)
+    from .models import User
     from .main import main_bp
     app.register_blueprint(main_bp, url_prefix="/api")
     return app
