@@ -1,11 +1,45 @@
-from flask import Blueprint, jsonify, request, current_app
+from flask import Blueprint, jsonify, request, current_app, g
 from werkzeug.security import generate_password_hash, check_password_hash
 from .extensions import db
 from .models import User
 from sqlalchemy.exc import IntegrityError
 import jwt
 from datetime import datetime, timedelta, timezone
+from functools import wraps
+
 main_bp = Blueprint("main", __name__)
+
+def require_auth(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        auth_header = request.headers.get("Authorization")
+        if not auth_header or not auth_header.startswith("Bearer "):
+            return jsonify({
+                "code": "UNAUTHORIZED",
+                "message": "Authentication required. Provide a valid Bearer token."
+            }), 401
+        parts = auth_header.split()
+        if len(parts) != 2 or parts[0] != "Bearer":
+            return jsonify({
+                "code": "UNAUTHORIZED",
+                "message": "Authentication required. Provide a valid Bearer token."
+            }), 401
+        token = parts[1]
+        try:
+            payload = jwt.decode(
+                token,
+                current_app.config["JWT_SECRET"],
+                algorithms=["HS256"]
+            )
+            g.user_id = int(payload["sub"])
+        except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
+            return jsonify({
+                "code": "UNAUTHORIZED",
+                "message": "Authentication required. Provide a valid Bearer token."
+            }), 401
+        
+        return func(*args, **kwargs)
+    return wrapper
 
 @main_bp.route("/")
 def home():
@@ -116,4 +150,19 @@ def login():
 
     return jsonify({
         "access_token": token
+    }), 200
+
+@main_bp.route("/me", methods=["GET"])
+@require_auth
+def me():
+    return jsonify({
+        "user_id": g.user_id
+    }), 200
+
+@main_bp.route("/accounts", methods=["GET"])
+@require_auth
+def accounts():
+    return jsonify({
+        "message": "Authenticated successfully",
+        "user_id": g.user_id
     }), 200
