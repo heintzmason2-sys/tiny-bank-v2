@@ -1,9 +1,10 @@
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, current_app
 from werkzeug.security import generate_password_hash, check_password_hash
 from .extensions import db
 from .models import User
 from sqlalchemy.exc import IntegrityError
-
+import jwt
+from datetime import datetime, timedelta, timezone
 main_bp = Blueprint("main", __name__)
 
 @main_bp.route("/")
@@ -104,12 +105,15 @@ def login():
             "code": "INVALID_CREDENTIALS",
             "message": "Invalid username or password."
         }), 401
-    return jsonify({
-        "message": "Login successful",
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "email": user.email
-        }
-    }), 200
+    jwt_secret = current_app.config["JWT_SECRET"]
+    lifetime = current_app.config["JWT_LIFETIME_SECONDS"]
+    payload = {
+        "sub": str(user.id),
+        "role": "client",
+        "exp": datetime.now(timezone.utc) + timedelta(seconds=lifetime)
+    }
+    token = jwt.encode(payload, jwt_secret, algorithm="HS256")
 
+    return jsonify({
+        "access_token": token
+    }), 200
