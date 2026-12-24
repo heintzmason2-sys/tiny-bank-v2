@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify, request
-from werkzeug.security import generate_password_hash
+from werkzeug.security import generate_password_hash, check_password_hash
 from .extensions import db
 from .models import User
 from sqlalchemy.exc import IntegrityError
@@ -78,4 +78,38 @@ def register():
         "username": new_user.username,
         "created_at": new_user.created_at.isoformat()
     }), 201
+
+@main_bp.route("/login", methods=["POST"])
+def login():
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "errors": {
+                "general": ["Missing or invalid JSON"]
+            }
+        }), 400
+    username = data.get("username")
+    password = data.get("password")
+    if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or not password.strip():
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "errors": {
+                "general": ["Username and password are required"]
+            }
+        }), 400
+    user = User.query.filter_by(username=username).first()
+    if user is None or not check_password_hash(user.password_hash, password):
+        return jsonify({
+            "code": "INVALID_CREDENTIALS",
+            "message": "Invalid username or password."
+        }), 401
+    return jsonify({
+        "message": "Login successful",
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email
+        }
+    }), 200
 
