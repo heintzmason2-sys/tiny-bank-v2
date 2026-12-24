@@ -160,8 +160,17 @@ def login():
 @main_bp.route("/me", methods=["GET"])
 @require_auth
 def me():
+    user = db.session.get(User, g.user_id)
+    if user is None:
+        return jsonify({
+            "code": "NOT_FOUND",
+            "message": "User not found."
+        }), 404
     return jsonify({
-        "user_id": g.user_id
+        "id": user.id,
+        "email": user.email,
+        "username": user.username,
+        "created_at": user.created_at.isoformat()
     }), 200
 
 @main_bp.route("/accounts", methods=["GET"])
@@ -171,3 +180,91 @@ def accounts():
         "message": "Authenticated successfully",
         "user_id": g.user_id
     }), 200
+
+@main_bp.route("/me", methods=["PATCH"])
+@require_auth
+def update_me():
+    user = db.session.get(User, g.user_id)
+    if user is None:
+        return jsonify({
+            "code": "NOT_FOUND",
+            "message": "User not found."
+        }), 404
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Request body must contain valid JSON."
+        }), 400
+    if not data:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "At least one field must be provided for an update."
+        }), 400
+    
+    allowed_fields = {"email", "username"}
+    unexpected_fields = set(data.keys()) - allowed_fields
+    if unexpected_fields:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Only email and username fields can be updated."
+        }), 400
+    
+    
+    if "email" in data:
+        if not isinstance(data["email"], str):
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Email must be a valid string"
+            }), 400
+        email = data["email"].strip()
+        if len(email) > 120:
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Email cannot exceed 120 characters."
+            }), 400
+        if not email:
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Email cannot be empty."
+            }), 400
+    
+    if "username" in data:
+        if not isinstance(data["username"], str):
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Username must be a valid string."
+            }), 400
+        username = data["username"].strip()
+        if not username:
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Username cannot be empty."
+            }), 400
+        if len(username) < 3 or len(username) > 30:
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Username must be between 3 and 30 characters."
+            }), 400
+    if "email" in data:
+        user.email = email
+
+    if "username" in data:
+        user.username = username
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "code": "DUPLICATE_USER",
+            "message": "Email or username already exists."
+        }), 409
+    return jsonify({
+        "id": user.id,
+        "email": user.email,
+        "username": user.username,
+        "created_at": user.created_at.isoformat()
+    }), 200
+
+
+
