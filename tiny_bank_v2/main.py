@@ -176,6 +176,19 @@ def me():
 @main_bp.route("/accounts", methods=["GET"])
 @require_auth
 def accounts():
+    user = db.session.get(User, g.user_id)
+    if user is None:
+        return jsonify({
+            "code": "NOT_FOUND",
+            "message": "User not found."
+        }), 404
+    
+    if user.role != "admin":
+        return jsonify({
+            "code": "FORBIDDEN",
+            "message": "Admin access required."
+        }), 403
+    
     return jsonify({
         "message": "Authenticated successfully",
         "user_id": g.user_id
