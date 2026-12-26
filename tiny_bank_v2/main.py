@@ -1,11 +1,13 @@
 from flask import Blueprint, jsonify, request, current_app, g
 from werkzeug.security import generate_password_hash, check_password_hash
 from .extensions import db
-from .models import User
+from .models import User, Account
 from sqlalchemy.exc import IntegrityError
 import jwt
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+import secrets
+from decimal import Decimal
 
 main_bp = Blueprint("main", __name__)
 
@@ -173,6 +175,80 @@ def me():
         "created_at": user.created_at.isoformat()
     }), 200
 
+@main_bp.route("/accounts", methods=["POST"])
+@require_auth
+def create_account():
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "errors": {
+                "general": ["Missing or invalid JSON"]
+            }
+        }), 400
+    if not isinstance(data, dict):
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Request body must be a JSON object"
+        }), 400
+    account_name = data.get("account_name")
+    if not isinstance(account_name, str) or not account_name.strip() or len(account_name.strip()) > 50:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Account name must be a non-empty string of 50 characters or fewer."
+        }), 400
+    
+    account_type = data.get("account_type")
+    if not isinstance(account_type, str):
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Account type must be a string."
+        }), 400
+    account_type = account_type.strip().lower()
+
+    if account_type not in ("checking", "savings"):
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Account type must be either checking or savings"
+        }), 400
+    
+    account_name = account_name.strip()
+    account_number = f"{secrets.randbelow(10**12):012d}"
+    balance = Decimal("0.00")
+    status = "active"
+    account = Account(
+        account_number=account_number,
+        account_name=account_name,
+        account_type=account_type,
+        balance=balance,
+        status=status,
+        user_id=g.user_id
+    )
+    db.session.add(account)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "code": "ACCOUNT_CREATION_FAILED",
+            "message": "Unable to create account. Please try again."
+        }), 409
+    return jsonify({
+        "id": account.id,
+        "account_number": account.account_number,
+        "account_name": account.account_name,
+        "account_type": account.account_type,
+        "balance": str(account.balance),
+        "status": account.status,
+        "user_id": account.user_id,
+        "created_at": account.created_at.isoformat()
+    }), 201
+
+
+
+
+
+
 @main_bp.route("/accounts", methods=["GET"])
 @require_auth
 def accounts():
@@ -182,17 +258,20 @@ def accounts():
             "code": "NOT_FOUND",
             "message": "User not found."
         }), 404
-    
-    if user.role != "admin":
-        return jsonify({
-            "code": "FORBIDDEN",
-            "message": "Admin access required."
-        }), 403
-    
-    return jsonify({
-        "message": "Authenticated successfully",
-        "user_id": g.user_id
-    }), 200
+    accounts = Account.query.filter_by(user_id=g.user_id).all()
+    return jsonify([
+        {
+            "id": account.id,
+            "account_number": account.account_number,
+            "account_name": account.account_name,
+            "account_type": account.account_type,
+            "balance": str(account.balance),
+            "status": account.status,
+            "created_at": account.created_at.isoformat()
+
+        }
+        for account in accounts
+    ]), 200
 
 @main_bp.route("/me", methods=["PATCH"])
 @require_auth
