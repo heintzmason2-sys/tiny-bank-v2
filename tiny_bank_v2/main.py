@@ -360,3 +360,21 @@ def update_me():
 
 
 
+@main_bp.route("/accounts/<int:account_id>")
+@require_auth
+def acc_look_up(account_id):
+    account = db.session.get(Account, account_id)
+    if account is None:
+        return jsonify({
+            "code": "NOT_FOUND",
+            "message": "Account not found."
+        }), 404
+    return jsonify({
+        "id": account.id,
+        "account_number": account.account_number,
+        "account_name": account.account_name,
+        "account_type": account.account_type,
+        "balance": str(account.balance),
+        "status": account.status,
+        "created_at": account.created_at.isoformat()
+    }), 200
