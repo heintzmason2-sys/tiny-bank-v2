@@ -378,3 +378,120 @@ def acc_look_up(account_id):
         "status": account.status,
         "created_at": account.created_at.isoformat()
     }), 200
+
+    
+@main_bp.route("/accounts/<int:account_id>", methods=["PATCH"])
+@require_auth
+def update_account(account_id):
+    account = db.session.get(Account, account_id)
+
+    if account is None:
+        return jsonify({
+            "code": "NOT_FOUND",
+            "message": "Account not found."
+        }), 404
+
+    data = request.get_json(silent=True)
+
+    if data is None:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Missing or invalid JSON."
+        }), 400
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "Request body must be a JSON object."
+        }), 400
+
+    if not data:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "At least one field must be provided for update."
+        }), 400
+
+    allowed_fields = {"account_name", "status"}
+    unknown_fields = set(data.keys()) - allowed_fields
+
+    if unknown_fields:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "One or more fields cannot be updated."
+        }), 400
+
+    if "account_name" in data:
+        account_name = data.get("account_name")
+
+        if not isinstance(account_name, str):
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Account name must be a string."
+            }), 400
+
+        account_name = account_name.strip()
+
+        if not account_name:
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Account name cannot be empty."
+            }), 400
+
+        if len(account_name) > 50:
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Account name must be 50 characters or fewer."
+            }), 400
+
+        account.account_name = account_name
+
+    if "status" in data:
+        status = data.get("status")
+
+        if not isinstance(status, str):
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Status must be a string."
+            }), 400
+
+        status = status.strip().lower()
+
+        if status not in ("active", "closed"):
+            return jsonify({
+                "code": "VALIDATION_ERROR",
+                "message": "Status must be either active or closed."
+            }), 400
+
+        account.status = status
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "code": "UPDATE_FAILED",
+            "message": "Unable to update account. Please try again."
+        }), 409
+
+    return jsonify({
+        "id": account.id,
+        "account_number": account.account_number,
+        "account_name": account.account_name,
+        "account_type": account.account_type,
+        "balance": str(account.balance),
+        "status": account.status,
+        "created_at": account.created_at.isoformat()
+    }), 200
+
+@main_bp.route("/accounts/<int:account_id>", methods=["DELETE"])
+@require_auth
+def delete_account(account_id):
+    account = db.session.get(Account, account_id)
+    if account is None:
+        return jsonify({
+            "code": "NOT_FOUND",
+            "message": "Account not found."
+        }), 404
+    account.status = "closed"
+    db.session.commit()
+    return "", 204
