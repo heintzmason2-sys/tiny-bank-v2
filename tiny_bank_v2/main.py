@@ -179,43 +179,67 @@ def me():
 @require_auth
 def create_account():
     data = request.get_json(silent=True)
+
     if data is None:
         return jsonify({
             "code": "VALIDATION_ERROR",
             "errors": {
-                "general": ["Missing or invalid JSON"]
+                "general": ["Missing or invalid JSON."]
             }
         }), 400
+
     if not isinstance(data, dict):
         return jsonify({
             "code": "VALIDATION_ERROR",
-            "message": "Request body must be a JSON object"
+            "errors": {
+                "general": ["Request body must be a JSON object."]
+            }
         }), 400
-    account_name = data.get("account_name")
-    if not isinstance(account_name, str) or not account_name.strip() or len(account_name.strip()) > 50:
-        return jsonify({
-            "code": "VALIDATION_ERROR",
-            "message": "Account name must be a non-empty string of 50 characters or fewer."
-        }), 400
-    
-    account_type = data.get("account_type")
-    if not isinstance(account_type, str):
-        return jsonify({
-            "code": "VALIDATION_ERROR",
-            "message": "Account type must be a string."
-        }), 400
-    account_type = account_type.strip().lower()
 
-    if account_type not in ("checking", "savings"):
+    errors = {}
+
+    account_name = data.get("account_name")
+
+    if not isinstance(account_name, str):
+        errors["account_name"] = [
+            "Account name must be a string."
+        ]
+    else:
+        account_name = account_name.strip()
+
+        if not account_name:
+            errors["account_name"] = [
+                "Account name cannot be empty."
+            ]
+        elif len(account_name) > 50:
+            errors["account_name"] = [
+                "Account name must be 50 characters or fewer."
+            ]
+
+    account_type = data.get("account_type")
+
+    if not isinstance(account_type, str):
+        errors["account_type"] = [
+            "Account type must be a string."
+        ]
+    else:
+        account_type = account_type.strip().lower()
+
+        if account_type not in ("checking", "savings"):
+            errors["account_type"] = [
+                "Account type must be either checking or savings."
+            ]
+
+    if errors:
         return jsonify({
             "code": "VALIDATION_ERROR",
-            "message": "Account type must be either checking or savings"
+            "errors": errors
         }), 400
-    
-    account_name = account_name.strip()
+
     account_number = f"{secrets.randbelow(10**12):012d}"
     balance = Decimal("0.00")
     status = "active"
+
     account = Account(
         account_number=account_number,
         account_name=account_name,
@@ -224,7 +248,9 @@ def create_account():
         status=status,
         user_id=g.user_id
     )
+
     db.session.add(account)
+
     try:
         db.session.commit()
     except IntegrityError:
@@ -233,6 +259,7 @@ def create_account():
             "code": "ACCOUNT_CREATION_FAILED",
             "message": "Unable to create account. Please try again."
         }), 409
+
     return jsonify({
         "id": account.id,
         "account_number": account.account_number,
@@ -243,9 +270,6 @@ def create_account():
         "user_id": account.user_id,
         "created_at": account.created_at.isoformat()
     }), 201
-
-
-
 
 
 
@@ -369,6 +393,12 @@ def acc_look_up(account_id):
             "code": "NOT_FOUND",
             "message": "Account not found."
         }), 404
+    if account.user_id != g.user_id:
+        return jsonify({
+            "code": "FORBIDDEN",
+            "message": "You do not have permission to access this account."
+        }), 403
+    
     return jsonify({
         "id": account.id,
         "account_number": account.account_number,
@@ -380,6 +410,7 @@ def acc_look_up(account_id):
     }), 200
 
     
+
 @main_bp.route("/accounts/<int:account_id>", methods=["PATCH"])
 @require_auth
 def update_account(account_id):
@@ -391,77 +422,81 @@ def update_account(account_id):
             "message": "Account not found."
         }), 404
 
+    if account.user_id != g.user_id:
+        return jsonify({
+            "code": "FORBIDDEN",
+            "message": "You do not have permission to update this account."
+        }), 403
+
     data = request.get_json(silent=True)
 
+    errors = {}
+
     if data is None:
+        errors["general"] = ["Missing or invalid JSON."]
+
+    elif not isinstance(data, dict):
+        errors["general"] = ["Request body must be a JSON object."]
+
+    elif not data:
+        errors["general"] = [
+            "At least one field must be provided for update."
+        ]
+
+    else:
+        allowed_fields = {"account_name", "status"}
+        unknown_fields = set(data.keys()) - allowed_fields
+
+        if unknown_fields:
+            errors["general"] = [
+                "One or more fields cannot be updated."
+            ]
+
+        if "account_name" in data:
+            account_name = data.get("account_name")
+
+            if not isinstance(account_name, str):
+                errors["account_name"] = [
+                    "Account name must be a string."
+                ]
+            else:
+                account_name = account_name.strip()
+
+                if not account_name:
+                    errors["account_name"] = [
+                        "Account name cannot be empty."
+                    ]
+                elif len(account_name) > 50:
+                    errors["account_name"] = [
+                        "Account name must be 50 characters or fewer."
+                    ]
+
+        if "status" in data:
+            status = data.get("status")
+
+            if not isinstance(status, str):
+                errors["status"] = [
+                    "Status must be a string."
+                ]
+            else:
+                status = status.strip().lower()
+
+                if status not in ("active", "closed"):
+                    errors["status"] = [
+                        "Status must be either active or closed."
+                    ]
+
+    if errors:
         return jsonify({
             "code": "VALIDATION_ERROR",
-            "message": "Missing or invalid JSON."
+            "errors": errors
         }), 400
 
-    if not isinstance(data, dict):
-        return jsonify({
-            "code": "VALIDATION_ERROR",
-            "message": "Request body must be a JSON object."
-        }), 400
-
-    if not data:
-        return jsonify({
-            "code": "VALIDATION_ERROR",
-            "message": "At least one field must be provided for update."
-        }), 400
-
-    allowed_fields = {"account_name", "status"}
-    unknown_fields = set(data.keys()) - allowed_fields
-
-    if unknown_fields:
-        return jsonify({
-            "code": "VALIDATION_ERROR",
-            "message": "One or more fields cannot be updated."
-        }), 400
-
+    # Apply changes only after all validation succeeds
     if "account_name" in data:
-        account_name = data.get("account_name")
-
-        if not isinstance(account_name, str):
-            return jsonify({
-                "code": "VALIDATION_ERROR",
-                "message": "Account name must be a string."
-            }), 400
-
-        account_name = account_name.strip()
-
-        if not account_name:
-            return jsonify({
-                "code": "VALIDATION_ERROR",
-                "message": "Account name cannot be empty."
-            }), 400
-
-        if len(account_name) > 50:
-            return jsonify({
-                "code": "VALIDATION_ERROR",
-                "message": "Account name must be 50 characters or fewer."
-            }), 400
-
         account.account_name = account_name
 
     if "status" in data:
-        status = data.get("status")
-
-        if not isinstance(status, str):
-            return jsonify({
-                "code": "VALIDATION_ERROR",
-                "message": "Status must be a string."
-            }), 400
-
-        status = status.strip().lower()
-
-        if status not in ("active", "closed"):
-            return jsonify({
-                "code": "VALIDATION_ERROR",
-                "message": "Status must be either active or closed."
-            }), 400
-
         account.status = status
 
     try:
@@ -492,6 +527,12 @@ def delete_account(account_id):
             "code": "NOT_FOUND",
             "message": "Account not found."
         }), 404
+    if account.user_id != g.user_id:
+        return jsonify({
+            "code": "FORBIDDEN",
+            "message": "You do not have permission to close this account."
+        }), 403
+    
     account.status = "closed"
     db.session.commit()
     return "", 204
