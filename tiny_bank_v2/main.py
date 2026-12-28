@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 import secrets
 from decimal import Decimal
+import math
 
 main_bp = Blueprint("main", __name__)
 
@@ -276,26 +277,65 @@ def create_account():
 @main_bp.route("/accounts", methods=["GET"])
 @require_auth
 def accounts():
+    page = request.args.get("page", 1)
+    per_page = request.args.get("per_page", 10)
+    try:
+        page = int(page)
+        per_page = int(per_page)
+    except ValueError:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "errors": {
+                "general": ["Page and per_page must be integers."]
+            }
+        }), 400
+    errors = {}
+    if page < 1:
+        errors["page"] = ["Page must be a positive integer."]
+    if per_page < 1:
+        errors["per_page"] = ["Per page must be a positive integer"]
+    elif per_page > 50:
+        errors["per_page"] = ["Per page cannot exceed 50."]
+    if errors:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "errors": errors
+        }), 400
     user = db.session.get(User, g.user_id)
     if user is None:
         return jsonify({
             "code": "NOT_FOUND",
             "message": "User not found."
         }), 404
-    accounts = Account.query.filter_by(user_id=g.user_id).all()
-    return jsonify([
-        {
-            "id": account.id,
-            "account_number": account.account_number,
-            "account_name": account.account_name,
-            "account_type": account.account_type,
-            "balance": str(account.balance),
-            "status": account.status,
-            "created_at": account.created_at.isoformat()
-
-        }
-        for account in accounts
-    ]), 200
+    offset = (page - 1) * per_page
+    accounts = (
+        Account.query
+        .filter_by(user_id=g.user_id)
+        .order_by(Account.id.asc())
+        .offset(offset)
+        .limit(per_page)
+        .all()
+    )
+    total = Account.query.filter_by(user_id=g.user_id).count()
+    pages = math.ceil(total / per_page)
+    return jsonify({
+        "items":[
+            {
+                "id": account.id,
+                "account_number": account.account_number,
+                "account_name": account.account_name,
+                "account_type": account.account_type,
+                "balance": str(account.balance),
+                "status": account.status,
+                "created_at": account.created_at.isoformat()
+            }
+            for account in accounts
+        ],
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": pages
+    }), 200
 
 @main_bp.route("/me", methods=["PATCH"])
 @require_auth
