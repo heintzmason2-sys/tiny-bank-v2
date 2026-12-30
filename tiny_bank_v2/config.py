@@ -15,6 +15,8 @@ class ProductionConfig(Config):
 class TestingConfig(Config):
     DEBUG = False
     TESTING = True
+    SQLALCHEMY_DATABASE_URI = "sqlite://"
+    JWT_SECRET = "test-secret-key-at-least-32-bytes-long"
 
 config_map = {
     "development": DevelopmentConfig,
