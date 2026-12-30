@@ -11,6 +11,8 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 packaging==26.4
 pluggy==1.7.0
+psycopg==3.3.11
+psycopg-binary==3.3.11
 Pygments==2.21.1
 PyJWT==2.15.1
 pytest==9.2.0

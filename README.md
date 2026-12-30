@@ -1,87 +1,79 @@
-# Tiny-Bank v2
+## Run with Docker Compose
 
-A personal banking REST API built with Python and Flask.
-
-## Setup
+### Prerequisites
+- Ubuntu Linux
+- Docker Engine
+- Docker Compose
+- Git
 
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/heintzmason2-sys/tiny-bank-v2.git
+git clone YOUR_REPOSITORY_URL
 cd tiny-bank-v2
 ```
 
-### 2. Create and activate a virtual environment
+### 2. Configure environment variables
+
+Create a `.env` file in the project root and configure the required environment variables:
+
+- `SECRET_KEY`
+- `JWT_SECRET`
+- `JWT_LIFETIME_SECONDS`
+- `POSTGRES_USER`
+- `POSTGRES_PASSWORD`
+- `POSTGRES_DB`
+
+Do not commit your `.env` file because it contains sensitive credentials.
+
+### 3. Build and start the containers
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate
+sudo docker-compose up -d --build
 ```
 
-### 3. Install dependencies
+This builds the Flask application image and starts the Flask and PostgreSQL containers in the background.
+
+Check that the containers are running:
 
 ```bash
-pip install Flask Flask-SQLAlchemy Flask-Migrate python-dotenv PyJWT
+sudo docker-compose ps
 ```
 
-### 4. Configure environment variables
-
-Copy `.env.example` to `.env`:
+### 4. Run database migrations
 
 ```bash
-cp .env.example .env
+sudo docker-compose exec web flask db upgrade
 ```
 
-Fill in the values in your `.env` file.
+This applies the existing database migrations to PostgreSQL.
 
-### 5. Run the application
+### 5. Test the API
+
+Check the health endpoint:
 
 ```bash
-export FLASK_APP=app
-flask run
+curl -i http://localhost:8000/api/health
 ```
 
-The development server will start locally.
+A successful response should return:
 
-## Environment Variables
+```json
+{
+  "status": "ok"
+}
+```
 
-Tiny-Bank uses environment variables to keep configuration separate from application code.
+The API is now available at:
 
-| Variable | Description |
-|---|---|
-| `SECRET_KEY` | Used by Flask for security-related operations, including signing session data. |
-| `DATABASE_URL` | Specifies the database connection. The development default is `sqlite:///dev.db`, which creates the database at `instance/dev.db`. |
+`http://localhost:8000`
 
-Copy `.env.example` to `.env` and provide your local values.
+You can use the API endpoints to register, log in, and manage bank accounts.
 
-The `.env` file should never be committed to GitHub.
-
-## Database Migrations
-
-Tiny-Bank uses Flask-Migrate to manage database schema changes.
-
-### 1. Initialize migrations
-
-Run this once when setting up migrations for the project:
+### 6. Stop the containers
 
 ```bash
-flask db init
+sudo docker-compose down
 ```
 
-### 2. Generate a migration
-
-After making database model changes, generate a migration:
-
-```bash
-flask db migrate -m "Describe database changes"
-```
-
-### 3. Apply migrations
-
-Apply the generated migration to the database:
-
-```bash
-flask db upgrade
-```
-
-Migrations allow database schema changes to be tracked and applied without manually rebuilding the database.
+The PostgreSQL named volume is preserved when using this command, so your database data remains available when the containers are started again.
