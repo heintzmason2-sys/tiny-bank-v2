@@ -48,6 +48,15 @@ def create_app(config_name=None):
         config_name = "development"
     config_class = config_map[config_name]
     app.config.from_object(config_class)
+    if config_name == "production":
+        if not app.config["SECRET_KEY"] or not app.config["JWT_SECRET"]:
+            raise RuntimeError(
+                "Production requires SECRET_KEY and JWT_SECRET environment variables."
+            )
+    if app.config["JWT_LIFETIME_SECONDS"] <= 0:
+        raise RuntimeError(
+            "JWT_LIFETIME_SECONDS must be a positive integer."
+        )
     db.init_app(app)
     migrate.init_app(app, db)
     from .models import User

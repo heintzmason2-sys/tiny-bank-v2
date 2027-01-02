@@ -11,7 +11,9 @@ class DevelopmentConfig(Config):
 
 class ProductionConfig(Config):
     DEBUG = False
-
+    SECRET_KEY = os.getenv("SECRET_KEY")
+    JWT_SECRET = os.getenv("JWT_SECRET")
+    
 class TestingConfig(Config):
     DEBUG = False
     TESTING = True

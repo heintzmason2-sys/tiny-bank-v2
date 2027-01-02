@@ -2,13 +2,14 @@ from flask import Blueprint, jsonify, request, current_app, g
 from werkzeug.security import generate_password_hash, check_password_hash
 from .extensions import db
 from .models import User, Account
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 import jwt
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 import secrets
 from decimal import Decimal
 import math
+import re
 
 main_bp = Blueprint("main", __name__)
 
@@ -32,7 +33,8 @@ def require_auth(func):
             payload = jwt.decode(
                 token,
                 current_app.config["JWT_SECRET"],
-                algorithms=["HS256"]
+                algorithms=["HS256"],
+                options={"require": ["exp", "sub"]}
             )
             g.user_id = int(payload["sub"])
         except jwt.ExpiredSignatureError:
@@ -67,14 +69,49 @@ def register():
                 "general": ["Missing or invalid JSON"]
             }
         }), 400
+    if not isinstance(data, dict):
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "errors": {
+                "general": ["Request body must be a JSON object."]
+            }
+        }), 400
     errors = {}
     email = data.get("email")
-    if not isinstance(email, str) or not email.strip() or len(email) > 120:
-        errors["email"] = ["Email must be a non-empty string of 120 characters or fewer."]
+    if not isinstance(email, str):
+        errors["email"] = [
+            "Email must be a string."
+        ]
+    else:
+        email = email.strip()
+        if not email:
+            errors["email"] = [
+                "Email cannot be empty."
+            ]
+        elif len(email) > 120:
+            errors["email"] = [
+                "Email must be 120 characters or fewer."
+            ]
+        elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            errors["email"] = [
+                "Enter a valid email address."
+            ]
     
     username = data.get("username")
-    if not isinstance(username, str) or not username.strip() or len(username) < 3 or len(username) > 30:
-        errors["username"] = ["Username must be between 3 and 30 characters"]
+    if not isinstance(username, str):
+        errors["username"] = [
+            "Username must be a string"
+        ]
+    else:
+        username = username.strip()
+        if not username:
+            errors["username"] = [
+                "Username cannot be empty"
+            ]
+        elif len(username) < 3 or len(username) > 30:
+            errors["username"] = [
+                "Username must be between 3 and 30 characters."
+            ]
 
     password = data.get("password")
     if not isinstance(password, str) or not password.strip() or len(password) < 8:
@@ -125,11 +162,11 @@ def register():
 @main_bp.route("/login", methods=["POST"])
 def login():
     data = request.get_json(silent=True)
-    if data is None:
+    if not isinstance(data, dict):
         return jsonify({
             "code": "VALIDATION_ERROR",
             "errors": {
-                "general": ["Missing or invalid JSON"]
+                "general": ["Request body must be a JSON object."]
             }
         }), 400
     username = data.get("username")
@@ -141,6 +178,7 @@ def login():
                 "general": ["Username and password are required"]
             }
         }), 400
+    username = username.strip()
     user = User.query.filter_by(username=username).first()
     if user is None or not check_password_hash(user.password_hash, password):
         return jsonify({
@@ -151,7 +189,7 @@ def login():
     lifetime = current_app.config["JWT_LIFETIME_SECONDS"]
     payload = {
         "sub": str(user.id),
-        "role": "client",
+        "role": user.role,
         "exp": datetime.now(timezone.utc) + timedelta(seconds=lifetime)
     }
     token = jwt.encode(payload, jwt_secret, algorithm="HS256")
@@ -570,7 +608,14 @@ def delete_account(account_id):
         }), 403
     
     account.status = "closed"
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        return jsonify({
+            "code": "ACCOUNT_CLOSURE_FAILED",
+            "message": "Unable to close account. Please try again."
+        }), 500
     return "", 204
 
 # ADMIN ROUTES
